@@ -68,7 +68,7 @@ fn pane() -> Pane {
     Pane { cols, rows, wpx, hpx }
 }
 
-enum Ev { Down(f32, f32), Up(f32, f32), Wheel(f32, f32, f32), Key, K(KeyEvent), Paste(String), Quit }
+enum Ev { Down(f32, f32), Move(f32, f32), Up(f32, f32), Wheel(f32, f32, f32), Key, K(KeyEvent), Paste(String), Quit }
 
 /// Reads keys and SGR mouse reports (`ESC [ < b ; x ; y M|m`) from stdin.
 fn read_input(tx: mpsc::Sender<Ev>) {
@@ -108,6 +108,8 @@ fn read_input(tx: mpsc::Sender<Ev>) {
                     let _ = tx.send(Ev::Wheel(v[1], v[2], -40.0));
                 } else if v.len() == 3 && (v[0] as u32) & 0b1100_0011 == 0b0100_0001 && press {
                     let _ = tx.send(Ev::Wheel(v[1], v[2], 40.0));
+                } else if v.len() == 3 && (v[0] as u32) & 0b1110_0011 == 0b0010_0000 && press { // left button dragged (1002)
+                    let _ = tx.send(Ev::Move(v[1], v[2]));
                 } else if v.len() == 3 && (v[0] as u32) & 0b1110_0011 == 0 { // left button, no drag
                     let _ = tx.send(if press { Ev::Down(v[1], v[2]) } else { Ev::Up(v[1], v[2]) });
                 }
@@ -225,7 +227,7 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
     let mut raw = saved;
     unsafe { libc::cfmakeraw(&mut raw); libc::tcsetattr(0, libc::TCSANOW, &raw) };
     let mut out = std::io::stdout();
-    let _ = write!(out, "\x1b[?1049h\x1b[?25l\x1b[2J\x1b[?1000h\x1b[?1006h\x1b[?1016h");
+    let _ = write!(out, "\x1b[?1049h\x1b[?25l\x1b[2J\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?1016h");
     let typing = surface::TYPING.load(std::sync::atomic::Ordering::Relaxed);
     if typing { let _ = write!(out, "\x1b[>1u\x1b[?2004h"); }
     let _ = out.flush();
@@ -261,6 +263,17 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
     // Text draws without macOS font smoothing's dilation (lighter strokes, as browsers draw
     // `-webkit-font-smoothing: antialiased`); REXPANE_SMOOTH=on brings it back.
     if !std::env::var("REXPANE_SMOOTH").is_ok_and(|v| v == "on") { rt.set_font_smoothing(rune::FontSmoothing::Off); }
+    // Copies (Cmd+C, or a finished selection) land in a clipboard of our own and go to the
+    // terminal as OSC 52, which puts them on the clipboard of the device you're on.
+    let board = rune::clipboard::memory();
+    rt.use_clipboard(&board);
+    let mut copied: Option<String> = None;
+    let copy = |out: &mut std::io::Stdout, copied: &mut Option<String>, t: String| {
+        if copied.as_deref() == Some(t.as_str()) { return; }
+        let _ = write!(out, "\x1b]52;c;{}\x07", base64(t.as_bytes()));
+        let _ = out.flush();
+        *copied = Some(t);
+    };
     let gpu = Gpu::headless();
     let format = rune::render::OFFSCREEN_FORMAT;
     let mut renderer = Renderer::new(&gpu.device, format);
@@ -289,7 +302,13 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
             match ev {
                 Ev::Quit => break 'run,
                 Ev::Down(x, y) => { let (x, y) = to_points(p, x, y); rt.pointer_move(x, y); rt.pointer_down(x, y); }
-                Ev::Up(x, y) => { let (x, y) = to_points(p, x, y); rt.pointer_up(x, y); }
+                Ev::Move(x, y) => { let (x, y) = to_points(p, x, y); rt.pointer_move(x, y); }
+                Ev::Up(x, y) => {
+                    let (x, y) = to_points(p, x, y);
+                    rt.pointer_up(x, y);
+                    // Finishing a selection copies it, as in a terminal: Rex may keep Cmd+C.
+                    if let Some(t) = rt.selected_text().filter(|t| !t.trim().is_empty()) { copy(&mut out, &mut copied, t); }
+                }
                 Ev::Wheel(x, y, dy) => { let (x, y) = to_points(p, x, y); rt.wheel(x, y, dy); }
                 Ev::Key => {}
                 Ev::K(k) => rt.key(k),
@@ -299,6 +318,8 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
             got = rx.try_recv().ok();
         }
         if tick(&mut rt) { dirty = true; }
+        // Cmd+C lands in `board` when the runtime flushes its clipboard writes.
+        if let Some(t) = board.text().map(|t| t.to_string()) { copy(&mut out, &mut copied, t); }
         if sheet::QUIT.load(std::sync::atomic::Ordering::Relaxed) { break 'run; }
         let now_pane = pane();
         if now_pane != p {
@@ -350,7 +371,7 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
 
     done();
     if typing { let _ = write!(out, "\x1b[<u\x1b[?2004l"); }
-    let _ = write!(out, "\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?1016l\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l");
+    let _ = write!(out, "\x1b_Ga=d,d=A,q=2\x1b\\\x1b[?1016l\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?25h\x1b[?1049l");
     let _ = out.flush();
     unsafe { libc::tcsetattr(0, libc::TCSANOW, &saved) };
     if frames > 0 {

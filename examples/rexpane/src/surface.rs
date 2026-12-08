@@ -477,7 +477,8 @@ fn draw(s: &Surface, id: &str, item: Option<&Value>, key: &str, depth: u32) -> E
             let items = s.get(comp, "items", item);
             let template = comp.get("template").and_then(Value::as_str).unwrap_or("");
             let list = items.as_array().cloned().unwrap_or_default();
-            let mut cl = col().w_full().gap(18.0);
+            // A list is one selection: a drag runs from one item into the next.
+            let mut cl = col().w_full().gap(18.0).selection_group(true);
             if list.is_empty() {
                 cl = cl.child(text(s.str(comp, "empty", item)).font(TextStyle::new(14.0, 450.0)).color(c(tone("muted"))).wrap());
             }
@@ -503,7 +504,7 @@ fn draw(s: &Surface, id: &str, item: Option<&Value>, key: &str, depth: u32) -> E
         "Text" => {
             let words = s.str(comp, "text", item);
             if comp["markdown"] == true {
-                return col().w_full().child(Markdown::new(words).render(&s.md));
+                return col().w_full().child(Markdown::new(words).selectable(true).render(&s.md));
             }
             let (size, weight, mono) = match comp["variant"].as_str().unwrap_or("body") {
                 "title" => (24.0, 700.0, false),
@@ -517,7 +518,8 @@ fn draw(s: &Surface, id: &str, item: Option<&Value>, key: &str, depth: u32) -> E
             if mono { style = style.mono(); }
             // A `ghost` Text takes its room but draws nothing: it lines things up under it.
             let ink = if comp["ghost"] == true { Color::TRANSPARENT } else { c(tone(t)) };
-            let e = text(words).font(style).color(ink);
+            // Text in a list item (a message, a tool's output) can be selected and copied.
+            let e = text(words).font(style).color(ink).selectable(item.is_some());
             if comp["align"] == "end" { e } else { e.wrap().shrink() }
         }
         "Notice" => {
