@@ -461,7 +461,9 @@ fn draw(s: &Surface, id: &str, item: Option<&Value>, key: &str, depth: u32) -> E
             cl
         }
         "Row" => {
-            let mut r = row().gap(10.0).items_center();
+            // `gap` (points, default 10); `fit` keeps a Row to its content, for one inside another.
+            let gap = comp.get("gap").and_then(Value::as_f64).unwrap_or(10.0) as f32;
+            let mut r = row().gap(gap).items_center();
             for k in kids(comp) {
                 let child = draw(s, &k, item, &format!("{key}/{k}"), depth + 1);
                 // A Text that aligns to the end takes the room before it.
@@ -469,7 +471,7 @@ fn draw(s: &Surface, id: &str, item: Option<&Value>, key: &str, depth: u32) -> E
                 if end { r = r.child(el().grow(1.0)); }
                 r = r.child(child);
             }
-            r.w_full()
+            if comp["fit"] == true { r } else { r.w_full() }
         }
         "List" => {
             let items = s.get(comp, "items", item);
@@ -513,7 +515,9 @@ fn draw(s: &Surface, id: &str, item: Option<&Value>, key: &str, depth: u32) -> E
             };
             let mut style = TextStyle::new(size, weight);
             if mono { style = style.mono(); }
-            let e = text(words).font(style).color(c(tone(t)));
+            // A `ghost` Text takes its room but draws nothing: it lines things up under it.
+            let ink = if comp["ghost"] == true { Color::TRANSPARENT } else { c(tone(t)) };
+            let e = text(words).font(style).color(ink);
             if comp["align"] == "end" { e } else { e.wrap().shrink() }
         }
         "Notice" => {
