@@ -55,6 +55,8 @@ fn body_weight() -> f32 {
 const BG: &str = "#17181f";
 const WELL: &str = "#22232c";
 const LINE: &str = "#2c2e3a";
+const WELL_WARM: &str = "#312729";
+const LINE_WARM: &str = "#4a3833";
 const DEL_BG: &str = "#3a2226";
 const ADD_BG: &str = "#1f3326";
 
@@ -573,7 +575,11 @@ fn draw(s: &Surface, id: &str, item: Option<&Value>, key: &str, depth: u32) -> E
                 .placeholder(placeholder, c(tone("muted")))
                 .on_edit(|s: &mut Surface| &mut s.draft)
                 .on_submit(|s: &mut Surface, _| s.submit());
-            col().w_full().px(14.0).py(10.0).radius(12.0).fill(c(WELL)).border(1.0, c(LINE))
+            // A faint warmth (Claude's orange, about a tenth) at the left, fading to the well's
+            // own colour; the border warms at the top the same way.
+            col().w_full().px(14.0).py(10.0).radius(12.0).fill(c(WELL))
+                .linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, c(WELL_WARM)), (1.0, c(WELL))])
+                .border_gradient(1.0, c(LINE_WARM), c(LINE))
                 .child(auto_grow(field, 1, 8))
         }
         "Button" => {
