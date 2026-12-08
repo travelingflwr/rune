@@ -247,9 +247,11 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
         let cell = p.hpx as f32 / p.rows as f32;
         if cell < 30.0 { 1.0 } else if cell < 50.0 { 2.0 } else { 3.0 }
     });
-    // A phone (a 3x screen) is held closer and smaller: it draws REXPANE_PHONE_ZOOM (1.15) larger.
-    let phone_zoom = env_f("REXPANE_PHONE_ZOOM", 1.15).clamp(0.5, 2.0);
-    let zoom = move |p: Pane| if device(p) >= 3.0 { zoom * phone_zoom } else { zoom };
+    // iPad and iPhone (panes reported in screen pixels) are touched and read at arm's length:
+    // they draw REXPANE_TOUCH_ZOOM (1.15) larger. Kitty on a Retina Mac reports pixels too;
+    // set REXPANE_UNIT there.
+    let touch_zoom = env_f("REXPANE_TOUCH_ZOOM", 1.15).clamp(0.5, 2.0);
+    let zoom = move |p: Pane| if device(p) >= 2.0 { zoom * touch_zoom } else { zoom };
     let unit = move |p: Pane| device(p) * zoom(p);
     let scale = move |p: Pane| env_f("REXPANE_SCALE", 2.0).max(device(p)) * zoom(p);
     let img = move |p: Pane| (((p.wpx as f32 / unit(p)) * scale(p)) as u32, ((p.hpx as f32 / unit(p)) * scale(p)) as u32);
