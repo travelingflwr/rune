@@ -233,19 +233,29 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || read_input(tx));
 
-    // Terminals report a pane's size in different units: Rex in points, kitty on a Retina
-    // screen in pixels. REXPANE_UNIT says how many reported units make a point (1 for Rex, 2
-    // for kitty), and the picture is drawn at REXPANE_SCALE pixels a point, so it stays sharp.
+    // Terminals report a pane's size in different units: Rex on the Mac in points, Rex on
+    // iPad and iPhone and kitty on a Retina screen in pixels. A terminal cell is 14 to 25
+    // points tall, so its reported height tells the unit (1, 2 or 3 reported units a point);
+    // REXPANE_UNIT fixes it instead. The picture is drawn at REXPANE_SCALE pixels a point
+    // (at least the screen's own), so it stays sharp.
     let env_f = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).filter(|v: &f32| *v > 0.0).unwrap_or(d);
     // REXPANE_ZOOM below 1 draws everything smaller (more fits), above 1 larger; the
     // picture keeps the pane's size and sharpness.
     let zoom = env_f("REXPANE_ZOOM", 1.0).clamp(0.5, 2.0);
-    let scale = env_f("REXPANE_SCALE", 2.0) * zoom;
-    let unit = env_f("REXPANE_UNIT", 1.0) * zoom;
-    let img = |p: Pane| (((p.wpx as f32 / unit) * scale) as u32, ((p.hpx as f32 / unit) * scale) as u32);
+    let fixed_unit = std::env::var("REXPANE_UNIT").ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| *v > 0.0);
+    let device = move |p: Pane| fixed_unit.unwrap_or_else(|| {
+        let cell = p.hpx as f32 / p.rows as f32;
+        if cell < 30.0 { 1.0 } else if cell < 50.0 { 2.0 } else { 3.0 }
+    });
+    // A phone (a 3x screen) is held closer and smaller: it draws REXPANE_PHONE_ZOOM (1.15) larger.
+    let phone_zoom = env_f("REXPANE_PHONE_ZOOM", 1.15).clamp(0.5, 2.0);
+    let zoom = move |p: Pane| if device(p) >= 3.0 { zoom * phone_zoom } else { zoom };
+    let unit = move |p: Pane| device(p) * zoom(p);
+    let scale = move |p: Pane| env_f("REXPANE_SCALE", 2.0).max(device(p)) * zoom(p);
+    let img = move |p: Pane| (((p.wpx as f32 / unit(p)) * scale(p)) as u32, ((p.hpx as f32 / unit(p)) * scale(p)) as u32);
     let mut p = pane();
-    let size = |p: Pane| (p.wpx as f32 / unit, p.hpx as f32 / unit);
-    let mut rt = Runtime::new(state, view, size(p), Env { system_dark: true, scale });
+    let size = move |p: Pane| (p.wpx as f32 / unit(p), p.hpx as f32 / unit(p));
+    let mut rt = Runtime::new(state, view, size(p), Env { system_dark: true, scale: scale(p) });
     // Text draws without macOS font smoothing's dilation (lighter strokes, as browsers draw
     // `-webkit-font-smoothing: antialiased`); REXPANE_SMOOTH=on brings it back.
     if !std::env::var("REXPANE_SMOOTH").is_ok_and(|v| v == "on") { rt.set_font_smoothing(rune::FontSmoothing::Off); }
@@ -260,7 +270,7 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
         let (px, py) = if cells {
             ((x - 0.5) * p.wpx as f32 / p.cols as f32, (y - 0.5) * p.hpx as f32 / p.rows as f32)
         } else { (x, y) };
-        (px / unit, py / unit)
+        (px / unit(p), py / unit(p))
     };
 
     let (mut id, mut frames, mut draw_ms) = (0u32, 0u32, 0.0f64);
@@ -291,7 +301,7 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
         let now_pane = pane();
         if now_pane != p {
             p = now_pane;
-            rt.set_viewport(size(p), scale);
+            rt.set_viewport(size(p), scale(p));
             target = { let (w, h) = img(p); Offscreen::new(&gpu.device, w, h) };
             let _ = write!(out, "\x1b[2J");
             dirty = true;
