@@ -573,7 +573,10 @@ fn draw(s: &Surface, id: &str, item: Option<&Value>, key: &str, depth: u32) -> E
 
 pub fn view(s: &Surface, _: &mut Cx<Surface>) -> El {
     let body = draw(s, "root", None, "root", 0);
-    let page = col().w_full().h_full().padding(22.0).max_w(820.0).min_h(0.0);
+    // The root's `maxWidth` (points) caps the page, centred; 0 lets it fill the pane.
+    let cap = s.comps.get("root").and_then(|r| r.get("maxWidth")).and_then(Value::as_f64).unwrap_or(820.0) as f32;
+    let page = col().w_full().h_full().padding(22.0).min_h(0.0);
+    let page = if cap > 0.0 { page.max_w(cap) } else { page };
     // A surface with a list that follows its end lays out to the pane: the list scrolls.
     // Anything else scrolls whole.
     let followed = s.comps.values().any(|c| c["component"] == "List" && c["follow"] == "end");
