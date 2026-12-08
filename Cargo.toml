@@ -83,6 +83,7 @@ members = [
     "examples/hello-floor",
     "examples/ios-hello",
     "examples/launch-floor",
+    "examples/rexpane",
     "examples/web-hello",
     "examples/web-showcase",
     "examples/web-split",
