@@ -139,6 +139,16 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
+/// Rune composes with premultiplied alpha; a PNG holds straight alpha. Undo the
+/// multiplication where a pixel is partly see-through, or its edges come out dark.
+fn straight_alpha(rgba: &mut [u8]) {
+    for px in rgba.chunks_exact_mut(4) {
+        let a = px[3] as u32;
+        if a == 0 || a == 255 { continue; }
+        for ch in &mut px[..3] { *ch = ((*ch as u32 * 255 + a / 2) / a).min(255) as u8; }
+    }
+}
+
 fn png_bytes(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     {
@@ -273,6 +283,8 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
         let _ = write!(out, "\x1b]52;c;{}\x07", base64(t.as_bytes()));
         let _ = out.flush();
     };
+    // Clear to nothing, so what a view leaves unpainted shows the pane behind the picture.
+    rt.transparent = true;
     let gpu = Gpu::headless();
     let format = rune::render::OFFSCREEN_FORMAT;
     let mut renderer = Renderer::new(&gpu.device, format);
@@ -346,7 +358,8 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
         renderer.draw(&mut enc, &target.view, rt.clear_color());
         target.copy(&mut enc);
         gpu.queue.submit([enc.finish()]);
-        let rgba = target.read(&gpu.device);
+        let mut rgba = target.read(&gpu.device);
+        straight_alpha(&mut rgba);
         let t_gpu = t0.elapsed().as_secs_f64() * 1000.0;
         let (iw, ih) = img(p);
         let png = png_bytes(iw, ih, &rgba);

@@ -621,5 +621,8 @@ pub fn view(s: &Surface, _: &mut Cx<Surface>) -> El {
     // Anything else scrolls whole.
     let followed = s.comps.values().any(|c| c["component"] == "List" && c["follow"] == "end");
     let page = if followed { page.child(body) } else { page.scroll(ScrollSpec { stick_bottom: false }).child(body) };
-    col().w_full().h_full().items_center().fill(c(BG)).motion(Spring::NONE).time_scale(1000.0).child(page)
+    // No backdrop of its own: the pane's background (the terminal theme's, translucent where
+    // Rex is) shows through. REXPANE_OPAQUE=1 paints the surface's own.
+    let backdrop = if std::env::var("REXPANE_OPAQUE").is_ok_and(|v| v == "1") { c(BG) } else { Color::TRANSPARENT };
+    col().w_full().h_full().items_center().fill(backdrop).motion(Spring::NONE).time_scale(1000.0).child(page)
 }
