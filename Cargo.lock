@@ -3237,6 +3237,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rexpane"
+version = "0.0.1"
+dependencies = [
+ "libc",
+ "png 0.18.1",
+ "rune",
+ "rune-kit",
+ "serde_json",
+]
+
+[[package]]
 name = "rfd"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
