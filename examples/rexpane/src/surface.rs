@@ -29,6 +29,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub static ANSWER: Mutex<Option<String>> = Mutex::new(None);
+/// Text a Copy button asked to put on the clipboard; the host sends it to the terminal.
+pub static COPY: Mutex<Option<String>> = Mutex::new(None);
 /// Shortcut keys that aren't typing, by name ("escape", "ctrl+o"), for buttons' `key`.
 pub static NAMED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The surface has a text field: the host sends every key to Rune, and q doesn't quit.
@@ -109,6 +111,9 @@ pub struct Surface {
     md: MarkdownStyle,
     /// Live: the document's file and when it last changed.
     live: Option<(PathBuf, SystemTime)>,
+    /// The list item showing its Copy button (a tap on the item toggles it), and when it copied.
+    copy_open: Option<usize>,
+    copied_at: Option<Instant>,
 }
 
 fn duration(v: Option<&Value>) -> Duration {
@@ -198,7 +203,7 @@ impl Surface {
         Ok(Surface { id: v.get("id").and_then(Value::as_str).unwrap_or("surface").to_string(),
             data: v.get("data").cloned().unwrap_or(Value::Null), comps, actions,
             opened: Instant::now(), confirming: None, flash_on: true, awake: Vec::new(),
-            draft, field, md, live: None })
+            draft, field, md, live: None, copy_open: None, copied_at: None })
     }
 
     /// Follow the document at `path`: its data is read again whenever the file changes.
@@ -329,6 +334,12 @@ pub fn describe(s: &Surface) -> String {
 /// and keys arrive.
 pub fn tick(s: &mut Surface) -> bool {
     let mut changed = false;
+    // "Copied" shows for a moment, then the button closes.
+    if s.copied_at.is_some_and(|t| t.elapsed() > Duration::from_millis(1400)) {
+        s.copied_at = None;
+        s.copy_open = None;
+        changed = true;
+    }
     if let Some((p, seen)) = s.live.clone() {
         match std::fs::metadata(&p).and_then(|m| m.modified()) {
             Ok(t) if t != seen => {
@@ -482,8 +493,35 @@ fn draw(s: &Surface, id: &str, item: Option<&Value>, key: &str, depth: u32) -> E
             if list.is_empty() {
                 cl = cl.child(text(s.str(comp, "empty", item)).font(TextStyle::new(14.0, 450.0)).color(c(tone("muted"))).wrap());
             }
+            // `copy` names an item field: tapping such an item shows a Copy button for it, the
+            // way a phone offers to copy a message (a touch screen can't drag-select here).
+            let copy_field = comp.get("copy").and_then(Value::as_str);
             for (i, it) in list.iter().enumerate() {
-                cl = cl.child(draw(s, template, Some(it), &format!("{key}/{i}"), depth + 1).key(format!("{key}/{i}")));
+                let drawn = draw(s, template, Some(it), &format!("{key}/{i}"), depth + 1);
+                let words = copy_field.and_then(|f| it.get(f)).and_then(Value::as_str).filter(|w| !w.trim().is_empty());
+                let Some(words) = words else {
+                    cl = cl.child(drawn.key(format!("{key}/{i}")));
+                    continue;
+                };
+                // The tap goes on the message alone: the Copy button below it is pressed on its own.
+                let mut item_col = col().w_full().gap(8.0).child(col().w_full().child(drawn)
+                    .on_press(move |s: &mut Surface| {
+                        s.copy_open = if s.copy_open == Some(i) { None } else { Some(i) };
+                        s.copied_at = None;
+                    }));
+                if s.copy_open == Some(i) {
+                    let done = s.copied_at.is_some();
+                    let words = words.to_string();
+                    item_col = item_col.child(row().child(
+                        row().key(format!("{key}/{i}/copy")).px(12.0).py(5.0).radius(8.0).fill(c(WELL)).border(1.0, c(LINE))
+                            .child(text(if done { "Copied" } else { "Copy" }).font(TextStyle::new(12.5, 600.0))
+                                .color(c(if done { tone("success") } else { tone("muted") })))
+                            .on_press(move |s: &mut Surface| {
+                                *COPY.lock().unwrap() = Some(words.clone());
+                                s.copied_at = Some(Instant::now());
+                            })));
+                }
+                cl = cl.child(item_col.key(format!("{key}/{i}")));
             }
             if comp["follow"] == "end" {
                 // Takes the room that's left, scrolls, and stays at the newest unless you scroll up.

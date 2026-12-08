@@ -267,12 +267,11 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
     // terminal as OSC 52, which puts them on the clipboard of the device you're on.
     let board = rune::clipboard::memory();
     rt.use_clipboard(&board);
-    let mut copied: Option<String> = None;
-    let copy = |out: &mut std::io::Stdout, copied: &mut Option<String>, t: String| {
-        if copied.as_deref() == Some(t.as_str()) { return; }
+    // What `board` last held, so a Cmd+C goes out once.
+    let mut board_seen: Option<String> = None;
+    let copy = |out: &mut std::io::Stdout, t: String| {
         let _ = write!(out, "\x1b]52;c;{}\x07", base64(t.as_bytes()));
         let _ = out.flush();
-        *copied = Some(t);
     };
     let gpu = Gpu::headless();
     let format = rune::render::OFFSCREEN_FORMAT;
@@ -307,7 +306,7 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
                     let (x, y) = to_points(p, x, y);
                     rt.pointer_up(x, y);
                     // Finishing a selection copies it, as in a terminal: Rex may keep Cmd+C.
-                    if let Some(t) = rt.selected_text().filter(|t| !t.trim().is_empty()) { copy(&mut out, &mut copied, t); }
+                    if let Some(t) = rt.selected_text().filter(|t| !t.trim().is_empty()) { copy(&mut out, t); }
                 }
                 Ev::Wheel(x, y, dy) => { let (x, y) = to_points(p, x, y); rt.wheel(x, y, dy); }
                 Ev::Key => {}
@@ -318,8 +317,13 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
             got = rx.try_recv().ok();
         }
         if tick(&mut rt) { dirty = true; }
+        // A Copy button's text goes every time.
+        if let Some(t) = surface::COPY.lock().unwrap().take() { copy(&mut out, t); }
         // Cmd+C lands in `board` when the runtime flushes its clipboard writes.
-        if let Some(t) = board.text().map(|t| t.to_string()) { copy(&mut out, &mut copied, t); }
+        if let Some(t) = board.text().map(|t| t.to_string()) && board_seen.as_deref() != Some(t.as_str()) {
+            board_seen = Some(t.clone());
+            copy(&mut out, t);
+        }
         if sheet::QUIT.load(std::sync::atomic::Ordering::Relaxed) { break 'run; }
         let now_pane = pane();
         if now_pane != p {
