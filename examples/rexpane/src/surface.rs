@@ -460,6 +460,11 @@ fn draw(s: &Surface, id: &str, item: Option<&Value>, key: &str, depth: u32) -> E
             let ks = kids(comp);
             let mut cl = col().w_full().gap(gap);
             if spread || ks.iter().any(|k| follows(s, k)) { cl = cl.h_full().min_h(0.0); }
+            // `card` sets the Column on a soft panel of its own, in the tone's line when one is given.
+            if comp["card"] == true {
+                let edge = if t == "neutral" { c(LINE) } else { c(tone_fill(t)) };
+                cl = cl.px(16.0).py(14.0).radius(14.0).fill(c(WELL)).border(1.0, edge);
+            }
             for (i, k) in ks.iter().enumerate() {
                 if spread && i > 0 { cl = cl.child(el().grow(1.0)); }
                 // A Row of buttons being confirmed carries the question above it.
