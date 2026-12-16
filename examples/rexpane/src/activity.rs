@@ -30,7 +30,7 @@ pub fn describe(b: &Board) -> String {
     format!("tab={:?} answer={}", b.tab, match b.answer { Answer::Waiting => "waiting", Answer::Allowed => "allowed", Answer::Denied => "denied" })
 }
 
-fn t(s: impl Into<String>, size: f32, weight: f32, color: &str) -> El {
+fn t(s: impl rune::IntoTextStr, size: f32, weight: f32, color: &str) -> El {
     text(s).font(TextStyle::new(size, weight)).color(c(color))
 }
 

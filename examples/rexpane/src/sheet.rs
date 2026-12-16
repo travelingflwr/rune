@@ -134,7 +134,7 @@ pub fn tick(s: &mut Sheet) -> bool {
     changed
 }
 
-fn t(s: impl Into<String>, size: f32, weight: f32, color: &str) -> El {
+fn t(s: impl rune::IntoTextStr, size: f32, weight: f32, color: &str) -> El {
     text(s).font(TextStyle::new(size, weight)).color(c(color))
 }
 

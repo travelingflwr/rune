@@ -284,7 +284,7 @@ fn host<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, describe: fn(&S) -
         let _ = out.flush();
     };
     // Clear to nothing, so what a view leaves unpainted shows the pane behind the picture.
-    rt.transparent = true;
+    rt.set_transparent(true);
     let gpu = Gpu::headless();
     let format = rune::render::OFFSCREEN_FORMAT;
     let mut renderer = Renderer::new(&gpu.device, format);

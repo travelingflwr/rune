@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn c(hex: &str) -> Color { rune::color::hex(hex).expect("a colour") }
-fn t(s: impl Into<String>, size: f32, weight: f32, color: &str) -> El {
+fn t(s: impl rune::IntoTextStr, size: f32, weight: f32, color: &str) -> El {
     text(s).font(TextStyle::new(size, weight)).color(c(color))
 }
 
@@ -297,7 +297,7 @@ pub fn doc_view(d: &Doc, _: &mut Cx<Doc>) -> El {
             .child(el().grow(1.0))
             .child(t("live", 11.5, 600.0, GREEN)));
     let mut para = String::new();
-    let mut flush = |page: El, para: &mut String| {
+    let flush = |page: El, para: &mut String| {
         if para.is_empty() { return page; }
         let p = t(std::mem::take(para), 14.0, 400.0, TEXT).wrap();
         page.child(p)
